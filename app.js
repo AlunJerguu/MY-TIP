@@ -9,50 +9,63 @@ let rows=[], mode='demo', apiUrl=storage.get(URLKEY)||window.MY_TIP_CONFIG.apiUr
 function readDemo(){const raw=storage.get(LOCAL);if(!raw)return [];const data=JSON.parse(raw);if(!Array.isArray(data))throw Error('ข้อมูลในเครื่องผิดรูปแบบ');return data;}
 function error(message=''){ $('error').textContent=message;$('error').hidden=!message; }
 function toast(message){clearTimeout(toastTimer);$('toastText').textContent=message;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,2500);}
-function setBusy(value){busy=value;for(const id of ['save','refresh','settings','connect','demo','confirmDelete'])$(id).disabled=value;document.querySelectorAll('.rowtools button').forEach(b=>b.disabled=value);}
+function setBusy(value){busy=value;for(const id of ['save','refresh','settings','connect','demo','confirmDelete','manualMode','wheelMode'])$(id).disabled=value;document.querySelectorAll('.rowtools button').forEach(b=>b.disabled=value);}
 function validDate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||s.slice(0,4)<'1900'||s.slice(0,4)>'9999')return false;const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s;}
 function displayDate(s){const [y,m,d]=s.split('-');return `${d}/${m}/${y}`;}
 function safeURL(s){const u=new URL(s);if(u.origin!=='https://script.google.com'||!/^\/macros\/s\/[\w-]+\/exec$/.test(u.pathname)||u.search||u.hash)throw Error('กรุณาใช้ URL ของ Google Apps Script ที่ลงท้าย /exec');return u.href;}
 async function request(action,payload={},url=apiUrl,key=token){const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),20000);try{const res=await fetch(url,{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({action,token:key,...payload}),redirect:'follow',credentials:'omit',signal:controller.signal});if(!res.ok)throw Error('Google ตอบกลับ HTTP '+res.status);const result=await res.json().catch(()=>{throw Error('ไม่ได้รับ JSON จาก Google กรุณาตรวจสอบ Deployment และสิทธิ์เข้าถึง')});if(!result.ok)throw Error(result.error||'เชื่อมต่อไม่สำเร็จ');if(!Array.isArray(result.rows))throw Error('ข้อมูลจาก Google ผิดรูปแบบ');return result.rows;}catch(e){if(e.name==='AbortError')throw Error('หมดเวลารอ Google กรุณารีเฟรชตรวจสอบก่อนบันทึกซ้ำ');if(e instanceof TypeError)throw Error('เชื่อมต่อ Google ไม่ได้ ตรวจสอบอินเทอร์เน็ต, URL และการ Deploy');throw e;}finally{clearTimeout(timeout);}}
 function render(){const month=$('month').value;const [y,m]=month.split('-');$('monthLabel').textContent=months[Number(m)-1]+' '+y;const filtered=rows.filter(r=>r.date.startsWith(month+'-')).sort((a,b)=>b.date.localeCompare(a.date)||String(b.createdAt).localeCompare(String(a.createdAt)));const total=filtered.reduce((sum,r)=>sum+r.amount,0);$('total').textContent=fmt(total);$('tableTotal').textContent=fmt(total)+' ₭';$('todayTotal').textContent=fmt(rows.filter(r=>r.date===today()).reduce((s,r)=>s+r.amount,0))+' ₭';$('count').replaceChildren(document.createTextNode(fmt(filtered.length)+' '),Object.assign(document.createElement('small'),{textContent:'ครั้ง'}));$('historyCount').textContent=fmt(filtered.length)+' รายการ';$('empty').hidden=filtered.length>0;$('rows').replaceChildren();for(const r of filtered){const tr=document.createElement('tr');const date=document.createElement('td');date.textContent=displayDate(r.date);const money=document.createElement('td');money.className='right income';money.textContent='+'+fmt(r.amount);const actions=document.createElement('td'), group=document.createElement('div');group.className='rowtools';for(const [kind,label,path] of [['edit','แก้ไข','M13 5l6 6M4 20l4-1 13-13-4-4L4 15v5Z'],['remove','ลบ','M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6']]){const b=document.createElement('button');b.type='button';b.className='icon '+kind;b.title=label;b.setAttribute('aria-label',label+' '+displayDate(r.date)+' '+fmt(r.amount));b.innerHTML='<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>';b.disabled=busy;b.addEventListener('click',()=>kind==='edit'?startEdit(r):startDelete(r));group.append(b);}actions.append(group);tr.append(date,money,actions);$('rows').append(tr);}const status=$('status');status.classList.toggle('online',mode==='cloud');status.innerHTML='<i></i> '+(mode==='cloud'?'เชื่อม Google Sheets':'โหมดทดลอง · บันทึกในเครื่อง');}
-function resetForm(){editId=null;$('date').value=today();setAmountMode('manual');$('amount').value='';$('saveLabel').textContent='บันทึกรายได้';$('cancel').hidden=true;}
-function startEdit(r){if(busy)return;editId=r.id;$('date').value=r.date;setAmountMode('manual');$('amount').value=fmt(r.amount);$('saveLabel').textContent='บันทึกการแก้ไข';$('cancel').hidden=false;$('amount').focus();$('entryForm').scrollIntoView({block:'nearest',behavior:'smooth'});}
+function resetForm(){editId=null;$('date').value=today();$('amount').value='';$('saveLabel').textContent='บันทึกรายได้';$('cancel').hidden=true;}
+function startEdit(r){if(busy)return;editId=r.id;$('date').value=r.date;$('amount').value=fmt(r.amount);$('saveLabel').textContent='บันทึกการแก้ไข';$('cancel').hidden=false;$('amount').focus();$('entryForm').scrollIntoView({block:'nearest',behavior:'smooth'});}
 function startDelete(r){if(busy)return;deleteId=r.id;$('deleteText').textContent=displayDate(r.date)+' · '+fmt(r.amount)+' ₭';$('deleteDialog').showModal();}
 function newId(){return globalThis.crypto?.randomUUID?.()||'id-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
 let pendingAdd=null;
 async function mutate(action,data){if(mode==='cloud'){rows=await request(action,data);}else{let next=readDemo();if(action==='add'){if(!next.some(r=>r.id===data.id))next.push({...data,createdAt:new Date().toISOString()});}else if(action==='update'){if(!next.some(r=>r.id===data.id))throw Error('ไม่พบรายการ');next=next.map(r=>r.id===data.id?{...r,date:data.date,amount:data.amount}:r);}else if(action==='delete'){next=next.filter(r=>r.id!==data.id);}storage.set(LOCAL,JSON.stringify(next));rows=next;}}
-$('entryForm').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;error();if(amountMode==='wheel')syncWheel();const date=$('date').value,amount=Number($('amount').value.replace(/,/g,''));if(!validDate(date)||!Number.isSafeInteger(amount)||amount<1||amount>999999999999){error('กรุณาเลือกวันที่และกรอกจำนวนเงินเต็มบวกไม่เกิน 999,999,999,999 กีบ');return;}const action=editId?'update':'add';if(!editId&&(!pendingAdd||pendingAdd.date!==date||pendingAdd.amount!==amount||pendingAdd.mode!==mode))pendingAdd={id:newId(),date,amount,mode};const data={id:editId||pendingAdd.id,date,amount};setBusy(true);try{await mutate(action,data);pendingAdd=null;$('month').value=date.slice(0,7);resetForm();render();toast(action==='add'?'บันทึกรายได้สำเร็จ':'แก้ไขสำเร็จ');}catch(e){error(e.message);}finally{setBusy(false);}});
-$('amount').addEventListener('input',()=>{const v=$('amount').value.replace(/[^0-9]/g,'').slice(0,12);$('amount').value=v?fmt(Number(v)):'';});// Compact scroll-snap amount picker: 25 fixed choices, manual amounts stay unrestricted.
+$('entryForm').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;error();const date=$('date').value,amount=Number($('amount').value.replace(/,/g,''));if(!validDate(date)||!Number.isSafeInteger(amount)||amount<1||amount>999999999999){error('กรุณาเลือกวันที่และกรอกจำนวนเงินเต็มบวกไม่เกิน 999,999,999,999 กีบ');return;}const action=editId?'update':'add';if(!editId&&(!pendingAdd||pendingAdd.date!==date||pendingAdd.amount!==amount||pendingAdd.mode!==mode))pendingAdd={id:newId(),date,amount,mode};const data={id:editId||pendingAdd.id,date,amount};setBusy(true);try{await mutate(action,data);pendingAdd=null;$('month').value=date.slice(0,7);resetForm();render();toast(action==='add'?'บันทึกรายได้สำเร็จ':'แก้ไขสำเร็จ');}catch(e){error(e.message);}finally{setBusy(false);}});
+$('amount').addEventListener('input',()=>{const v=$('amount').value.replace(/[^0-9]/g,'').slice(0,12);$('amount').value=v?fmt(Number(v)):'';});// Modal scroll-snap picker: draft selection is committed only by confirmation.
 const WHEEL_STEP=20000, WHEEL_COUNT=25, WHEEL_ROW=44;
-let amountMode='manual', wheelIndex=0;
-const wheel=$('amountWheel');
+let wheelIndex=0, audioContext=null, lastTick=-Infinity;
+const wheel=$('amountWheel'), wheelDialog=$('wheelDialog');
+function unlockAudio(){
+  try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
+    if(!audioContext)audioContext=new Audio();
+    if(audioContext.state==='suspended')audioContext.resume().catch(()=>{});
+  }catch{}
+}
+function wheelTick(){
+  try{if(!audioContext||audioContext.state!=='running')return;
+    const now=audioContext.currentTime;if(now-lastTick<0.035)return;lastTick=now;
+    const oscillator=audioContext.createOscillator(), gain=audioContext.createGain();
+    oscillator.type='sine';oscillator.frequency.setValueAtTime(950,now);oscillator.frequency.exponentialRampToValueAtTime(430,now+0.035);
+    gain.gain.setValueAtTime(0.0001,now);gain.gain.exponentialRampToValueAtTime(0.12,now+0.003);gain.gain.exponentialRampToValueAtTime(0.0001,now+0.045);
+    oscillator.connect(gain);gain.connect(audioContext.destination);oscillator.start(now);oscillator.stop(now+0.05);
+  }catch{} // Audio is optional; selection always works without it.
+}
 for(let i=0;i<WHEEL_COUNT;i++){
   const option=document.createElement('div');option.className='wheelOption';option.id='wheel-option-'+i;
   option.setAttribute('role','option');option.setAttribute('aria-selected','false');option.textContent=fmt((i+1)*WHEEL_STEP);
-  option.addEventListener('click',()=>selectWheel(i));wheel.append(option);
+  option.addEventListener('click',()=>selectWheel(i,true,true));wheel.append(option);
 }
-function selectWheel(index,move=true){
-  wheelIndex=Math.max(0,Math.min(WHEEL_COUNT-1,index));
+function selectWheel(index,move=true,sound=false){
+  const next=Math.max(0,Math.min(WHEEL_COUNT-1,index));
+  if(sound&&next!==wheelIndex)wheelTick();wheelIndex=next;
   if(move)wheel.scrollTop=wheelIndex*WHEEL_ROW;
   for(let i=0;i<WHEEL_COUNT;i++)wheel.children[i].setAttribute('aria-selected',String(i===wheelIndex));
   wheel.setAttribute('aria-activedescendant','wheel-option-'+wheelIndex);
-  $('amount').value=fmt((wheelIndex+1)*WHEEL_STEP);
+  $('wheelPreview').textContent=fmt((wheelIndex+1)*WHEEL_STEP);
 }
-function syncWheel(){if(amountMode==='wheel')selectWheel(Math.round(wheel.scrollTop/WHEEL_ROW),false);}
-function setAmountMode(next){
-  if(next===amountMode)return;
-  if(amountMode==='wheel')syncWheel();
+function syncWheel(sound=true){if(wheelDialog.open)selectWheel(Math.round(wheel.scrollTop/WHEEL_ROW),false,sound);}
+$('manualMode').addEventListener('click',()=>{$('amount').focus();});
+$('wheelMode').addEventListener('click',()=>{
+  if(busy||wheelDialog.open)return;unlockAudio();$('amount').blur();
   const previous=Number($('amount').value.replace(/,/g,''));
-  amountMode=next;
-  $('manualMode').setAttribute('aria-pressed',String(next==='manual'));
-  $('wheelMode').setAttribute('aria-pressed',String(next==='wheel'));
-  $('wheelPanel').hidden=next!=='wheel';$('amount').readOnly=next==='wheel';
-  if(next==='wheel')selectWheel(Math.round(previous/WHEEL_STEP)-1);
-}
-$('manualMode').addEventListener('click',()=>{setAmountMode('manual');$('amount').focus();});
-$('wheelMode').addEventListener('click',()=>setAmountMode('wheel'));
-wheel.addEventListener('scroll',syncWheel,{passive:true});
-wheel.addEventListener('keydown',e=>{if(amountMode!=='wheel')return;let next=wheelIndex;switch(e.key){case 'ArrowUp':next--;break;case 'ArrowDown':next++;break;case 'PageUp':next-=3;break;case 'PageDown':next+=3;break;case 'Home':next=0;break;case 'End':next=WHEEL_COUNT-1;break;default:return;}e.preventDefault();selectWheel(next);});
+  wheelDialog.showModal();selectWheel(Math.round(previous/WHEEL_STEP)-1,true,false);
+  wheel.focus({preventScroll:true});
+});
+$('wheelConfirm').addEventListener('click',()=>{syncWheel(false);$('amount').value=fmt((wheelIndex+1)*WHEEL_STEP);wheelDialog.close();});
+wheel.addEventListener('scroll',()=>syncWheel(true),{passive:true});
+wheel.addEventListener('keydown',e=>{if(!wheelDialog.open)return;let next=wheelIndex;switch(e.key){case 'ArrowUp':next--;break;case 'ArrowDown':next++;break;case 'PageUp':next-=3;break;case 'PageDown':next+=3;break;case 'Home':next=0;break;case 'End':next=WHEEL_COUNT-1;break;default:return;}e.preventDefault();selectWheel(next,true,true);});
+wheelDialog.addEventListener('click',e=>{if(e.target!==wheelDialog)return;const r=wheelDialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)wheelDialog.close();});
 $('historyToggle').addEventListener('click',()=>{const open=$('historyBody').hidden;$('historyBody').hidden=!open;$('historyToggle').setAttribute('aria-expanded',String(open));});
 $('cancel').addEventListener('click',resetForm);
 $('confirmDelete').addEventListener('click',async()=>{if(busy||!deleteId)return;setBusy(true);error();try{await mutate('delete',{id:deleteId});if(editId===deleteId)resetForm();deleteId=null;$('deleteDialog').close();render();toast('ลบรายการสำเร็จ');}catch(e){$('deleteDialog').close();error(e.message);}finally{setBusy(false);}});
