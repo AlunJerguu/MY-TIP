@@ -1,7 +1,7 @@
 'use strict';
 // Standalone image-based A4 PDF, rendered with device fonts.
-window.makeMonthlyPDF=async function(month,label,rows){
-  if(document.fonts?.ready)await document.fonts.ready;
+window.makeMonthlyPDF=function(month,label,rows){
+  // Keep PDF generation in the click event, preserving Safari user activation.
   const f=n=>Number(n).toLocaleString('en-US'),per=28,count=Math.max(1,Math.ceil(rows.length/per));
   const total=rows.reduce((a,r)=>a+BigInt(r.amount),0n).toLocaleString('en-US');
   const encoder=new TextEncoder(),pieces=[],offsets=[0];let pos=0;
