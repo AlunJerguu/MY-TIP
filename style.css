@@ -21,6 +21,3 @@
 
 /* V1.5.2 — direct PDF download, always visible above the collapsible table */
 .history .exportReport{width:100%;min-height:46px;margin-top:12px;background:var(--blue);color:#fff;border:0;border-radius:11px;font-size:14px;font-weight:700}.history .exportReport:hover{background:#036ca4}.history .exportReport svg{width:19px;height:19px}
-
-/* V1.5.3: Safari recovery options appear only after requesting a PDF. */
-.pdfFallback{margin-top:10px;padding:12px;border:1px solid #d4e9f7;border-radius:11px;background:#f8fcff;display:grid;gap:8px}.pdfFallbackHead{display:flex;align-items:center;justify-content:space-between;gap:8px}.pdfFallbackHead strong{font-size:13px;overflow-wrap:anywhere}.pdfFallbackHead .icon{width:30px;height:30px}.pdfFallback p{margin:0;line-height:1.6}.pdfFallback .secondary{width:100%;min-height:42px;text-align:center}.pdfLink{display:flex;align-items:center;justify-content:center;text-decoration:none}

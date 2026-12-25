@@ -17,7 +17,7 @@ function saveSession(remember){clearSavedSession();expiresAt=Date.now()+(remembe
 function loginError(message=''){$('loginError').textContent=message;$('loginError').hidden=!message;}
 function authControls(value){authBusy=value;for(const id of ['loginButton','loginPassword','confirmPassword','rememberLogin','showPassword'])$(id).disabled=value;}
 function updateLoginMode(){const setup=!credential();$('loginIntro').textContent=setup?'ตั้งรหัสผ่านส่วนตัวครั้งแรก (อย่างน้อย 8 ตัว)':'ใส่รหัสผ่านเพื่อเปิดรายได้ของคุณ';$('confirmSetup').hidden=!setup;$('confirmPassword').required=setup;$('loginPassword').autocomplete=setup?'new-password':'current-password';$('loginPassword').minLength=setup?8:0;$('loginButton').textContent=setup?'ตั้งรหัสแล้วเข้าโล้ดจ้ะ →':'เข้าโล้ดจ้ะ →';}
-function showLogin(message=''){clearSavedSession();expiresAt=0;sessionRevision='';mode='locked';clearPDF();rows=[];pendingAdd=null;deleteId=null;if(wheelIsOpen())closeWheel();for(const id of ['settingsDialog','deleteDialog','passwordDialog'])if($(id).open)$(id).close();clearTimeout(toastTimer);$('toast').hidden=true;error();resetForm();setViewMonth(today().slice(0,7));render();$('appShell').hidden=true;$('loginScreen').hidden=false;$('loginPassword').value='';$('confirmPassword').value='';$('loginPassword').type='password';$('showPassword').setAttribute('aria-pressed','false');$('rememberLogin').checked=false;updateLoginMode();loginError(message);}
+function showLogin(message=''){clearSavedSession();expiresAt=0;sessionRevision='';mode='locked';rows=[];pendingAdd=null;deleteId=null;if(wheelIsOpen())closeWheel();for(const id of ['settingsDialog','deleteDialog','passwordDialog'])if($(id).open)$(id).close();clearTimeout(toastTimer);$('toast').hidden=true;error();resetForm();setViewMonth(today().slice(0,7));render();$('appShell').hidden=true;$('loginScreen').hidden=false;$('loginPassword').value='';$('confirmPassword').value='';$('loginPassword').type='password';$('showPassword').setAttribute('aria-pressed','false');$('rememberLogin').checked=false;updateLoginMode();loginError(message);}
 function enterApp(data){rows=data;mode='local';lastCalendarDay=today();setViewMonth(lastCalendarDay.slice(0,7));resetForm();render(lastCalendarDay);$('loginPassword').value='';$('confirmPassword').value='';$('loginScreen').hidden=true;$('appShell').hidden=false;loginError();}
 function checkSession(){if(mode==='local'&&Date.now()>=expiresAt){showLogin('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');return false;}return mode==='local';}
 
@@ -136,24 +136,29 @@ $('loginForm').onsubmit=async e=>{e.preventDefault();if(authBusy)return;loginErr
 $('logout').onclick=()=>{if(!busy&&!authBusy)showLogin();};
 $('changePassword').onclick=()=>{if(!checkSession())return;$('settingsDialog').close();$('passwordForm').reset();$('passwordError').hidden=true;$('passwordDialog').showModal();};
 $('passwordForm').onsubmit=async e=>{e.preventDefault();if(authBusy||!checkSession())return;const err=$('passwordError');err.hidden=true;authBusy=true;const submit=e.target.querySelector('button[type=submit]');submit.disabled=true;try{const c=credential(), next=$('newPassword').value;if(next.length<8||next!==$('repeatPassword').value)throw Error('รหัสใหม่ต้องมีอย่างน้อย 8 ตัว และตรงกันทั้งสองช่อง');if(await hashPassword($('oldPassword').value,c.salt)!==c.hash)throw Error('รหัสผ่านปัจจุบันไม่ถูกต้อง');const newC=await makeCredential(next);if(!checkSession()||credential()?.revision!==c.revision)throw Error('กรุณาเข้าสู่ระบบใหม่');storage.set(CREDENTIAL,JSON.stringify(newC));$('passwordForm').reset();showLogin('เปลี่ยนรหัสผ่านแล้ว กรุณาเข้าสู่ระบบใหม่');}catch(e){err.textContent=e.message;err.hidden=false;}finally{authBusy=false;submit.disabled=false;}};
-// Safari may ignore a synthetic download or open PDFs in its viewer. Keep a real
-// link and use the native file share sheet when available, without a server.
-let activePDF=null;
+// One report button: native iOS share sheet, or browser download. No fallback panel.
 const ua=navigator.userAgent||'';
 const appleMobile=/iPhone|iPad|iPod/i.test(ua)||(/Macintosh/i.test(ua)&&navigator.maxTouchPoints>1);
 const safariLike=(/Safari/i.test(ua)||navigator.standalone===true)&&!/Chrome|Chromium|CriOS|FxiOS|EdgiOS|Edg\/|OPR\/|Android/i.test(ua);
-function clearPDF(){if(activePDF){URL.revokeObjectURL(activePDF.url);activePDF=null;}$('pdfFallback').hidden=true;$('pdfDownload').removeAttribute('href');$('pdfPreview').removeAttribute('href');$('pdfFilename').textContent='';}
+let pdfSharing=false;
 function canSharePDF(file){try{return !!(file&&navigator.share&&navigator.canShare&&navigator.canShare({files:[file]}));}catch{return false;}}
-function sharePDF(report){if(!report||report!==activePDF||!checkSession())return;if(!canSharePDF(report.file)){$('pdfHelp').textContent='เลือกดาวน์โหลดไฟล์ หรือเปิด PDF แล้วกดแชร์ > บันทึกไปยังไฟล์';return;}
-  const fail=e=>{if(report!==activePDF)return;$('pdfHelp').textContent=e?.name==='AbortError'?'ยังไม่ได้เลือกบันทึกไฟล์ คุณสามารถกดบันทึกไปยังไฟล์อีกครั้ง':'เปิดเมนูบันทึกไม่ได้ ให้ลองกดบันทึกไปยังไฟล์อีกครั้ง หรือเปิด PDF แล้วกดแชร์';};
-  try{Promise.resolve(navigator.share({files:[report.file]})).then(()=>{if(report===activePDF)$('pdfHelp').textContent='หากยังไม่ได้บันทึก สามารถเลือกวิธีด้านล่างได้';},fail);}catch(e){fail(e);}
-}
-function preparePDF(blob,name){clearPDF();const url=URL.createObjectURL(blob);let file=null;try{file=new File([blob],name,{type:'application/pdf'});}catch{}activePDF={url,file};$('pdfFilename').textContent=name;$('pdfDownload').href=url;$('pdfDownload').download=name;$('pdfPreview').href=url;$('sharePDF').hidden=!canSharePDF(file);$('pdfHelp').textContent='หากยังไม่ได้บันทึก ให้เลือกวิธีด้านล่าง หรือเปิด PDF แล้วกดแชร์ > บันทึกไปยังไฟล์';$('pdfFallback').hidden=false;return activePDF;}
-$('closePDF').onclick=clearPDF;
-$('sharePDF').onclick=()=>sharePDF(activePDF);
-for(const id of ['pdfDownload','pdfPreview'])$(id).addEventListener('click',e=>{if(!activePDF||!checkSession())e.preventDefault();});
 function downloadFile(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.style.display='none';document.body.append(a);a.click();setTimeout(()=>{a.remove();URL.revokeObjectURL(url);},120000);}
-$('exportPDF').onclick=()=>{if(busy||!checkSession())return;syncCalendar();const month=$('month').value;setBusy(true);error();try{const data=readDemo().filter(r=>r.date.startsWith(month+'-')).sort((a,b)=>a.date.localeCompare(b.date)||a.createdAt.localeCompare(b.createdAt));const blob=window.makeMonthlyPDF(month,months[Number(month.slice(5))-1]+' '+month.slice(0,4),data);if(!checkSession())return;const name='MY-TIP-'+month+'.pdf';if(safariLike){const report=preparePDF(blob,name);if(appleMobile&&canSharePDF(report.file)){sharePDF(report);}else{$('pdfDownload').click();}}else{clearPDF();downloadFile(blob,name);toast('ส่งคำสั่งดาวน์โหลด PDF แล้ว');}}catch(e){error('สร้าง PDF ไม่สำเร็จ: '+e.message);toast('สร้าง PDF ไม่สำเร็จ');}finally{setBusy(false);syncCalendar();}};
+$('exportPDF').onclick=()=>{
+  if(busy||pdfSharing||!checkSession())return;
+  syncCalendar();const month=$('month').value;setBusy(true);error();
+  try{
+    const data=readDemo().filter(r=>r.date.startsWith(month+'-')).sort((a,b)=>a.date.localeCompare(b.date)||a.createdAt.localeCompare(b.createdAt));
+    const blob=window.makeMonthlyPDF(month,months[Number(month.slice(5))-1]+' '+month.slice(0,4),data);
+    if(!checkSession())return;
+    const name='MY-TIP-'+month+'.pdf';
+    let file=null;if(appleMobile&&safariLike){try{file=new File([blob],name,{type:'application/pdf'});}catch{}}
+    if(canSharePDF(file)){
+      pdfSharing=true;
+      const fail=e=>{if(e?.name!=='AbortError'&&checkSession())error('เปิดเมนูบันทึกไฟล์ไม่ได้ กรุณากดบันทึกไปยังไฟล์อีกครั้ง หรือลองใช้ Chrome');};
+      try{Promise.resolve(navigator.share({files:[file]})).catch(fail).finally(()=>{pdfSharing=false;});}catch(e){pdfSharing=false;fail(e);}
+    }else{downloadFile(blob,name);toast('ส่งคำสั่งดาวน์โหลด PDF แล้ว');}
+  }catch(e){error('สร้าง PDF ไม่สำเร็จ: '+e.message);}finally{setBusy(false);syncCalendar();}
+};
 function resumeSession(){const c=credential();let saved;try{saved=JSON.parse(storage.get(SESSIONKEY)||'null')}catch{}if(c&&saved?.revision===c.revision&&Number.isFinite(saved.expiresAt)&&saved.expiresAt>Date.now()&&saved.expiresAt<=Date.now()+7*86400000){expiresAt=saved.expiresAt;sessionRevision=c.revision;enterApp(readDemo());}else clearSavedSession();}
 lastCalendarDay=today();setViewMonth(lastCalendarDay.slice(0,7),lastCalendarDay);resetForm();render(lastCalendarDay);try{updateLoginMode();resumeSession();}catch(e){loginError('เปิดข้อมูลในเครื่องไม่ได้: '+e.message);}
 setInterval(syncCalendar,1000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncCalendar();});window.addEventListener('focus',syncCalendar);window.addEventListener('pageshow',syncCalendar);
