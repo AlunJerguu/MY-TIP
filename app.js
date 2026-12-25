@@ -5,7 +5,7 @@ const today=()=>{const d=laoDate();return `${d.year}-${d.month}-${d.day}`};
 const months=['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 const storage={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){localStorage.setItem(k,v)}};
 const LOCAL='mytip.demo.v1', URLKEY='mytip.url.v1';
-let rows=[], mode='demo', apiUrl=storage.get(URLKEY)||window.MY_TIP_CONFIG.apiUrl||'', token='', busy=false, editId=null, deleteId=null, toastTimer;
+let rows=[], mode='demo', apiUrl=storage.get(URLKEY)||(window.MY_TIP_CONFIG||{}).apiUrl||'', token='', busy=false, editId=null, deleteId=null, toastTimer;
 function readDemo(){const raw=storage.get(LOCAL);if(!raw)return [];const data=JSON.parse(raw);if(!Array.isArray(data))throw Error('ข้อมูลในเครื่องผิดรูปแบบ');return data;}
 function error(message=''){ $('error').textContent=message;$('error').hidden=!message; }
 function toast(message){clearTimeout(toastTimer);$('toastText').textContent=message;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,2500);}
@@ -25,7 +25,9 @@ $('entryForm').addEventListener('submit',async e=>{e.preventDefault();if(busy)re
 $('amount').addEventListener('input',()=>{const v=$('amount').value.replace(/[^0-9]/g,'').slice(0,12);$('amount').value=v?fmt(Number(v)):'';});// Modal scroll-snap picker: draft selection is committed only by confirmation.
 const WHEEL_STEP=20000, WHEEL_COUNT=25, WHEEL_ROW=44;
 let wheelIndex=0, audioContext=null, lastTick=-Infinity;
-const wheel=$('amountWheel'), wheelDialog=$('wheelDialog');
+const wheel=$('amountWheel'), wheelDialog=$('wheelDialog'), wheelOverlay=$('wheelOverlay');
+const wheelIsOpen=()=>!wheelOverlay.hidden;
+let wheelPreviousOverflow='';
 function unlockAudio(){
   try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return;
     if(!audioContext)audioContext=new Audio();
@@ -54,24 +56,46 @@ function selectWheel(index,move=true,sound=false){
   wheel.setAttribute('aria-activedescendant','wheel-option-'+wheelIndex);
   $('wheelPreview').textContent=fmt((wheelIndex+1)*WHEEL_STEP);
 }
-function syncWheel(sound=true){if(wheelDialog.open)selectWheel(Math.round(wheel.scrollTop/WHEEL_ROW),false,sound);}
+function syncWheel(sound=true){if(wheelIsOpen())selectWheel(Math.round(wheel.scrollTop/WHEEL_ROW),false,sound);}
 $('manualMode').addEventListener('click',()=>{$('amount').focus();});
-$('wheelMode').addEventListener('click',()=>{
-  if(busy||wheelDialog.open)return;unlockAudio();$('amount').blur();
+function closeWheel(){
+  if(!wheelIsOpen())return;
+  wheelOverlay.hidden=true;document.body.style.overflow=wheelPreviousOverflow;
+  $('wheelMode').setAttribute('aria-expanded','false');
+  try{$('wheelMode').focus({preventScroll:true});}catch{$('wheelMode').focus();}
+}
+function openWheel(){
+  if(busy||wheelIsOpen())return;
   const previous=Number($('amount').value.replace(/,/g,''));
-  wheelDialog.showModal();selectWheel(Math.round(previous/WHEEL_STEP)-1,true,false);
-  wheel.focus({preventScroll:true});
-});
-$('wheelConfirm').addEventListener('click',()=>{syncWheel(false);$('amount').value=fmt((wheelIndex+1)*WHEEL_STEP);wheelDialog.close();});
+  $('amount').blur();wheelPreviousOverflow=document.body.style.overflow;
+  wheelOverlay.hidden=false;document.body.style.overflow='hidden';
+  $('wheelMode').setAttribute('aria-expanded','true');
+  selectWheel(Math.round(previous/WHEEL_STEP)-1,true,false);
+  try{wheelDialog.focus({preventScroll:true});}catch{wheelDialog.focus();}
+  unlockAudio();
+}
+$('wheelMode').setAttribute('aria-expanded','false');
+$('wheelMode').addEventListener('click',openWheel);
+$('wheelConfirm').addEventListener('click',()=>{syncWheel(false);$('amount').value=fmt((wheelIndex+1)*WHEEL_STEP);closeWheel();});
 wheel.addEventListener('scroll',()=>syncWheel(true),{passive:true});
-wheel.addEventListener('keydown',e=>{if(!wheelDialog.open)return;let next=wheelIndex;switch(e.key){case 'ArrowUp':next--;break;case 'ArrowDown':next++;break;case 'PageUp':next-=3;break;case 'PageDown':next+=3;break;case 'Home':next=0;break;case 'End':next=WHEEL_COUNT-1;break;default:return;}e.preventDefault();selectWheel(next,true,true);});
-wheelDialog.addEventListener('click',e=>{if(e.target!==wheelDialog)return;const r=wheelDialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)wheelDialog.close();});
+wheel.addEventListener('keydown',e=>{if(!wheelIsOpen())return;let next=wheelIndex;switch(e.key){case 'ArrowUp':next--;break;case 'ArrowDown':next++;break;case 'PageUp':next-=3;break;case 'PageDown':next+=3;break;case 'Home':next=0;break;case 'End':next=WHEEL_COUNT-1;break;default:return;}e.preventDefault();selectWheel(next,true,true);});
+wheelOverlay.addEventListener('click',e=>{if(e.target===wheelOverlay)closeWheel();});
+document.addEventListener('keydown',e=>{
+  if(!wheelIsOpen())return;
+  if(e.key==='Escape'){e.preventDefault();closeWheel();return;}
+  if(e.key==='Tab'){
+    const nodes=[...wheelDialog.querySelectorAll('button:not([disabled]), [tabindex="0"]')];
+    const first=nodes[0], last=nodes[nodes.length-1];
+    if(e.shiftKey&&(document.activeElement===first||!nodes.includes(document.activeElement))){e.preventDefault();last.focus();}
+    else if(!e.shiftKey&&(document.activeElement===last||!nodes.includes(document.activeElement))){e.preventDefault();first.focus();}
+  }
+});
 $('historyToggle').addEventListener('click',()=>{const open=$('historyBody').hidden;$('historyBody').hidden=!open;$('historyToggle').setAttribute('aria-expanded',String(open));});
 $('cancel').addEventListener('click',resetForm);
 $('confirmDelete').addEventListener('click',async()=>{if(busy||!deleteId)return;setBusy(true);error();try{await mutate('delete',{id:deleteId});if(editId===deleteId)resetForm();deleteId=null;$('deleteDialog').close();render();toast('ลบรายการสำเร็จ');}catch(e){$('deleteDialog').close();error(e.message);}finally{setBusy(false);}});
 function shiftMonth(delta){const [y,m]=$('month').value.split('-').map(Number);const d=new Date(Date.UTC(y,m-1+delta,1));$('month').value=`${d.getUTCFullYear()}-${pad(d.getUTCMonth()+1)}`;render();} $('prev').onclick=()=>shiftMonth(-1);$('next').onclick=()=>shiftMonth(1);$('current').onclick=()=>{$('month').value=today().slice(0,7);render();};$('month').onchange=()=>{if(!$('month').value)$('month').value=today().slice(0,7);render();};
 $('refresh').onclick=async()=>{if(busy)return;setBusy(true);error();try{rows=mode==='cloud'?await request('list'):readDemo();render();toast('อัปเดตข้อมูลแล้ว');}catch(e){error(e.message);}finally{setBusy(false);}};
-$('settings').onclick=()=>{$('apiUrl').value=apiUrl;$('token').value='';$('settingsDialog').showModal();};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(!busy)$(b.dataset.close).close();});
+$('settings').onclick=()=>{$('apiUrl').value=apiUrl;$('token').value='';$('settingsDialog').showModal();};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(!busy){if(b.dataset.close==='wheelDialog')closeWheel();else $(b.dataset.close).close();}});
 $('settingsForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const key=$('token').value.trim();let url;try{url=safeURL($('apiUrl').value.trim());if(key.length<32)throw Error('กรุณากรอกรหัสเข้าถึงจาก setup ให้ครบ');}catch(e){$('settingsDialog').close();error(e.message);return;}setBusy(true);error();try{const result=await request('list',{},url,key);apiUrl=url;token=key;mode='cloud';rows=result;try{storage.set(URLKEY,url)}catch{}pendingAdd=null;resetForm();$('settingsDialog').close();render();toast('เชื่อมต่อ Google Sheets สำเร็จ');}catch(e){$('settingsDialog').close();error(e.message);}finally{$('token').value='';setBusy(false);}};
 $('demo').onclick=()=>{if(busy)return;try{rows=readDemo();mode='demo';token='';pendingAdd=null;resetForm();$('settingsDialog').close();error();render();toast('ใช้โหมดทดลองแล้ว');}catch(e){$('settingsDialog').close();error(e.message);}};
 $('month').value=today().slice(0,7);resetForm();try{rows=readDemo();}catch(e){error(e.message);}render();if(apiUrl){$('apiUrl').value=apiUrl;$('settingsDialog').showModal();}
